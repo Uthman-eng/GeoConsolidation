@@ -1,0 +1,35 @@
+# CI for GeoConsolidation.
+#
+# This file does nothing until the repo is pushed to GitHub — GitHub Actions
+# picks it up automatically from .github/workflows/. No other setup needed.
+#
+# The FEniCSx stack is not pip-installable, so jobs run inside the same
+# dolfinx/dolfinx:stable image the devcontainer uses.
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/ruff-action@v3   # ruff check on src/ and tests/
+
+  test:
+    runs-on: ubuntu-latest
+    container: dolfinx/dolfinx:stable
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install package and test dependencies
+        run: |
+          pip install pytest
+          pip install --no-deps -e .
+
+      - name: Run tests
+        run: pytest -v

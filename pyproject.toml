@@ -1,0 +1,49 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "geoconsolidation"
+version = "0.1.0"
+description = "Finite element modelling of soil consolidation settlement, built on FEniCSx (DOLFINx)"
+readme = "README.md"
+license = { file = "LICENSE" }
+authors = [{ name = "Uthman Aziz" }]
+requires-python = ">=3.10"
+keywords = ["geotechnical", "consolidation", "settlement", "terzaghi", "finite-element", "fenicsx", "dolfinx"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Topic :: Scientific/Engineering :: Physics",
+]
+
+# The FEniCSx stack (dolfinx, ufl, mpi4py, petsc4py) is NOT pip-installable in the
+# usual way — it is provided by the dolfinx/dolfinx Docker image used in the
+# devcontainer. Only list dependencies here that pip can actually resolve.
+dependencies = [
+    "numpy",
+]
+
+[project.optional-dependencies]
+# Plotting clients (geoconsolidation.plotting) — the solver core does not need these.
+plot = [
+    "matplotlib",
+    "plotly",
+]
+# Development / testing tools. Install with: pip install -e ".[dev]"
+dev = [
+    "pytest",
+    "ruff",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120
+src = ["src", "tests"]

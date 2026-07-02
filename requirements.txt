@@ -1,0 +1,10 @@
+# Extras installed on top of the dolfinx/dolfinx:stable image (which already
+# provides Python, numpy, and the full FEniCSx / PETSc stack).
+matplotlib>=3.8
+plotly>=6.0
+seaborn>=0.13
+pandas>=2.0
+openpyxl>=3.1    # reading Settle3 .xlsx comparison data in the notebooks
+ipykernel>=7.0   # running the example / verification notebooks
+pytest>=8.0
+ruff>=0.6
