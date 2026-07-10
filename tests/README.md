@@ -8,23 +8,24 @@ pytest
 
 ## What exists now
 
-- `test_package.py` — smoke tests only: the package imports and the solver /
-  analytical functions are exposed. This is deliberately minimal; it proves the
-  library structure works, not the numerics.
+- `test_package.py` — smoke tests: the package imports and the solver /
+  analytical functions are exposed.
+- `test_solver.py` — numerical verification, ported from the (now removed)
+  1D multilayer verification notebook:
+  - single-layer FEM vs Fourier analytical reference (uniform + Boussinesq
+    initial conditions), final-time pore-pressure RMSE under an atol;
+  - a priori spatial convergence — the fitted h exponent should be ~2 and is
+    reported as a `UserWarning` in the pytest warnings summary of every run;
+  - fully-consolidated (1000 year) settlement vs the Settle3 export in
+    `settle3_data/multi 1d.xlsx`. Only the converged stage is compared — the
+    transient (1 y / 10 y) stages differ from Settle3 by construction.
+- `params.py` — shared solver parameters for the tests above.
 
-## Planned test files (not written yet — placeholders for future work)
+## Still to write
 
-These mirror the verification notebooks in `verification/`, turning the
-dissertation's verification claims into automated regression tests:
-
-- `test_terzaghi_1d.py` — 1D multi-layer FEM vs the Fourier analytical
-  reference (`geoconsolidation.analytical`), for uniform and Boussinesq initial
-  conditions. Include the single-layer reduction case (`depths=[H]`), which is
-  how single-layer is covered now that the dedicated solver is gone.
 - `test_terzaghi_2d.py` — 2D solver sanity checks (settlement monotone in time,
   final settlement matches `mv * u0` integral, symmetry about the strip centre).
-- `test_convergence.py` — spatial O(h²) and temporal O(Δt) convergence rates
-  against a priori FEM bounds. Slow; consider marking with `@pytest.mark.slow`.
+- Temporal O(Δt) convergence, if wanted alongside the spatial check.
 
 Rule of thumb from CLAUDE.md: any change that could move the verified numbers
 needs a verification run against the analytical references, not just a passing

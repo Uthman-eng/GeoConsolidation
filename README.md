@@ -9,6 +9,12 @@ rather than clicking through menus. It began as a verified dissertation implemen
 Terzaghi consolidation and is being grown into a general, extensible toolkit for numerical
 geomechanics.
 
+> **Very early development.** The solvers were built and verified previously as part of
+> the [dissertation project](https://github.com/Uthman-eng/Geotechnical-Consolidation-FEM);
+> what is being built *now* is the library around them. The automated verification test
+> suite is newly in place, and the API, layout, and documentation are all still moving.
+> Expect rough edges and breaking changes.
+
 ---
 
 ## Scope and aim
@@ -45,6 +51,9 @@ What works today:
 - Settlement post-processing (trapezoidal integration of dissipated pore pressure)
 - Convergence verified against a priori FEM theory: O(h²) spatial, O(Δt) temporal
 - 1D settlement validated against Settle3 within ~1%
+- An automated pytest verification suite (analytical vs FEM, O(h²) convergence, Settle3)
+  — newly formulated, so the dissertation's verification claims now run as regression
+  tests on every CI push
 - Devcontainer for a reproducible FEniCSx environment
 
 The solvers already take explicit inputs and return explicit outputs — they are pure
@@ -61,9 +70,8 @@ src/geoconsolidation/       the library (importable as `geoconsolidation`)
     terzaghi_2d.py          2D plane-strain solver
   analytical/               Fourier-series reference solutions (verification)
   plotting/                 matplotlib / plotly clients of the core
-examples/                   demo notebooks + Settle3 comparison data
-verification/               dissertation verification notebooks (FEM vs analytical)
-tests/                      pytest suite (smoke tests now; see tests/README.md)
+tests/                      pytest suite — numerical verification + smoke tests
+                            (see tests/README.md); includes the Settle3 1D data
 .github/workflows/ci.yml    CI — activates automatically once pushed to GitHub
 .devcontainer/              reproducible FEniCSx environment (dolfinx image)
 ```
@@ -81,7 +89,8 @@ is the devcontainer:
 1. Open the repo in VS Code with the Dev Containers extension.
 2. "Reopen in Container" — it uses the `dolfinx/dolfinx:stable` image and automatically
    installs `requirements.txt` plus the library itself in editable mode.
-3. Run the notebooks in `examples/`, or `pytest` from the repo root.
+3. Run `pytest` from the repo root — the verification suite doubles as the best
+   current usage examples (see `tests/test_solver.py`).
 
 ---
 
@@ -127,8 +136,14 @@ These functional signatures are the verified computational core. They are not go
 
 ## Testing and CI
 
-- `pytest` runs the suite in `tests/` — currently smoke tests that the package imports;
-  [tests/README.md](tests/README.md) sketches the planned numerical regression tests.
+- `pytest` runs the suite in `tests/`:
+  - **smoke tests** — the package imports and exposes the solver / analytical functions;
+  - **analytical vs FEM** — the single-layer reduction against the Fourier reference,
+    for uniform and Boussinesq initial conditions, under an absolute error tolerance;
+  - **a priori convergence** — the spatial mesh-refinement order is fitted and checked
+    to be ~2 (O(h²)); the fitted exponent is reported in the pytest warnings summary;
+  - **Settle3 validation** — fully-consolidated settlement against the Settle3 export
+    in `tests/settle3_data/`.
 - [.github/workflows/ci.yml](.github/workflows/ci.yml) lints with ruff and runs the tests
   inside the dolfinx container. It requires no setup beyond pushing the repo to GitHub.
 
@@ -137,21 +152,10 @@ These functional signatures are the verified computational core. They are not go
 ## Direction
 
 The library grows in layers on top of the existing solvers, incrementally, and only once
-each step is tested:
-
-- an ergonomic wrapper layer (composable geometry / materials / loading / boundary inputs)
-  that calls the same verified solvers underneath — convenience, not replacement
-- a common result type for settlement-vs-time output, shared across analyses
-- separation of plotting and any UI from the numerical core (interfaces are clients of the
-  core; the core never depends on them)
-- flexible boundary and initial conditions, arbitrary loading histories, staged construction
-- uncertainty quantification, Monte Carlo, and probabilistic settlement prediction
-- parameter calibration and optimisation workflows
-- spatial batch studies (e.g. settlement along a road alignment) with geostatistical
-  ground-model interpolation between boreholes
-- alternative settlement-prediction methods (observational, machine learning), unified by a
-  common result type rather than a shared solver interface
-- coupled Biot poroelasticity, added later as its own physics module
+each step is tested. In rough order: an ergonomic wrapper API around the verified solvers,
+flexible loading / boundary conditions, then orchestration layers above the pure solve —
+uncertainty quantification and Monte Carlo, calibration, spatial batch studies — with
+coupled Biot poroelasticity as a longer-term physics extension in its own module.
 
 These are genuine directions, added over time — not claims of current capability.
 

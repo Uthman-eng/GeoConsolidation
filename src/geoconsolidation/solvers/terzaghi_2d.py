@@ -110,7 +110,7 @@ def Get_terzaghi2D_FEA(H: float, W: float, nx: int, load: float, final_time: flo
         mesh.CellType.triangle,
     )
 
-    def initial_condition(x):
+    def initial_condition(x): # used this instead of lambda 
         return boussinesq_condition_2d(x, load, base)
 
     V = fem.functionspace(msh, ("Lagrange", 1))
