@@ -14,47 +14,43 @@ from dolfinx.fem.petsc import (
 
 
 def initial_condition1(x, load):
-    u = np.full(x.shape[1], load, dtype=np.float64)  
-    u[np.isclose(x[0], 0.0)] = 0.0                    
+    """Uniform initial excess pore pressure (classical Terzaghi)."""
+    u = np.full(x.shape[1], load, dtype=np.float64)
+    u[np.isclose(x[0], 0.0)] = 0.0          # drained surface: u = 0 at z = 0
     return u
 
 def initial_condition2(x, load, base):
-    z = np.maximum(x[0], 1e-12)                       
+    """Boussinesq strip-load initial excess pore pressure along the centre line."""
+    z = np.maximum(x[0], 1e-12)             # avoid divide-by-zero at surface
     u = (2.0 * load / np.pi) * (
         np.arctan(base / (2.0 * z)) +
         (base * z) / (2.0 * z**2 + 0.5 * base**2)
     )
-    u[np.isclose(z, 0.0)] = 0.0                       
+    u[np.isclose(z, 0.0)] = 0.0
     return u
 
 
 def _normalise_layer_depths(depths, H):
-    depths = np.asarray(depths, dtype=np.float64)
+    """Turn user layer depths into full interfaces [0, ..., H], adding the ends if missing."""
+    layer_depths = np.asarray(depths, dtype=np.float64)
 
-    if np.isclose(depths[0], 0.0):
-        layer_depths = depths.copy()
-    else:
-        layer_depths = np.concatenate(([0.0], depths))
-
+    if not np.isclose(layer_depths[0], 0.0):
+        layer_depths = np.concatenate(([0.0], layer_depths))
     if not np.isclose(layer_depths[-1], H):
         layer_depths = np.concatenate((layer_depths, [H]))
 
     return layer_depths
 
 
-def _layer_numbers_from_depths(depth_values, layer_depths):
-    depth_values = np.asarray(depth_values, dtype=np.float64)
-    layer_numbers = np.digitize(depth_values, layer_depths[1:], right=True)
-    return np.clip(layer_numbers, 0, len(layer_depths) - 2)
-
-
 def _layer_values_at_depths(depth_values, layer_depths, layer_values):
+    """Pick each depth's layer value (layers counted top down)."""
     layer_values = np.asarray(layer_values, dtype=np.float64)
-    return layer_values[_layer_numbers_from_depths(depth_values, layer_depths)]
+    layer_numbers = np.digitize(depth_values, layer_depths[1:], right=True)
+    return layer_values[layer_numbers]
 
 
 def Get_Kappa(msh, layer_depths, Cv):
-    # defining dimensions and connectivity
+    """DG0 (per-cell constant) field holding each cell's Cv, by cell-midpoint depth."""
     tdim = msh.topology.dim
     msh.topology.create_connectivity(tdim, 0)
     conn = msh.topology.connectivity(tdim, 0)
@@ -62,15 +58,13 @@ def Get_Kappa(msh, layer_depths, Cv):
     num_cells_local = msh.topology.index_map(tdim).size_local
     cell_verts = conn.array.reshape(num_cells_local, 2)
 
-    x = msh.geometry.x[:,0] # z geomtry only 
-    midpoints = 0.5 * (x[cell_verts[:, 0]] + x[cell_verts[:, 1]]) # cell_verts the 0 or 1 talks about the left and right respectively
-
-    DG0 = fem.functionspace(msh, ("DG", 0))
+    x = msh.geometry.x[:, 0]
+    midpoints = 0.5 * (x[cell_verts[:, 0]] + x[cell_verts[:, 1]])
     kappa_values = _layer_values_at_depths(midpoints, layer_depths, Cv)
 
+    DG0 = fem.functionspace(msh, ("DG", 0))
     kappa = fem.Function(DG0)
     dofmap = DG0.dofmap
-    kappa.x.array[:] = 0.0
 
     for cell in range(num_cells_local):
         dof = dofmap.cell_dofs(cell)[0]
@@ -81,16 +75,21 @@ def Get_Kappa(msh, layer_depths, Cv):
 
 
 
-
-
-def Get_terzaghi1dMultilayer_FEA(depths, num:float, Load:float, T:float, time_steps:int, Cv: list[float], Mv: list[float], Base:float, U0=True):
-    # defining further paramters 
+def Get_terzaghi1dMultilayer_FEA(depths, num:int, Load:float, T:float, time_steps:int, Cv: list[float], Mv: list[float], Base:float, U0=True):
     dt = T / (time_steps - 1)
     H = max(depths)
     z = np.linspace(0, H, num + 1, dtype= np.float64)
     layer_depths = _normalise_layer_depths(depths, H)
 
-    # def mesh     
+    n_layers = len(layer_depths) - 1
+    Cv_values = np.atleast_1d(np.asarray(Cv, dtype=np.float64))
+    Mv_values = np.atleast_1d(np.asarray(Mv, dtype=np.float64))
+    if Cv_values.size != n_layers or Mv_values.size != n_layers:
+        raise ValueError(
+            f"Expected {n_layers} Cv and Mv values (one per layer), "
+            f"got {Cv_values.size} Cv and {Mv_values.size} Mv"
+        )
+
     msh = mesh.create_interval(
         comm=MPI.COMM_WORLD,
         nx=num,
@@ -99,11 +98,13 @@ def Get_terzaghi1dMultilayer_FEA(depths, num:float, Load:float, T:float, time_st
 
     # Initial condition callback for fem.Function.interpolate
     if U0:
-        initial_condition = lambda x : initial_condition1(x, Load)
+        def initial_condition(x):
+            return initial_condition1(x, Load)
     else:
-        initial_condition = lambda x : initial_condition2(x, Load, Base)
+        def initial_condition(x):
+            return initial_condition2(x, Load, Base)
 
-    kappa = Get_Kappa(msh, layer_depths, Cv)
+    kappa = Get_Kappa(msh, layer_depths, Cv_values)
 
     V = fem.functionspace(msh, ("Lagrange", 1))
 
@@ -124,11 +125,9 @@ def Get_terzaghi1dMultilayer_FEA(depths, num:float, Load:float, T:float, time_st
     uh = fem.Function(V)
     uh.name = "uh"
     uh.interpolate(initial_condition)
-    # xdmf.write_function(uh,t)
 
-    # varational form
+    # Variational form (implicit Euler)
     u, v = ufl.TrialFunction(V), ufl.TestFunction(V)
-    # PETSc make sure the background stuff doesnt explode
     a = (u * v) * ufl.dx + dt * kappa  * ufl.dot(ufl.grad(u), ufl.grad(v)) * ufl.dx
     L = (u_n) * v * ufl.dx
     bilinear_form = fem.form(a)
@@ -165,7 +164,6 @@ def Get_terzaghi1dMultilayer_FEA(depths, num:float, Load:float, T:float, time_st
 
         u_hist[i + 1, :] = uh.x.array.copy()
 
-    # xdmf.close()
     A.destroy()
     b.destroy()
     solver.destroy()
@@ -173,7 +171,7 @@ def Get_terzaghi1dMultilayer_FEA(depths, num:float, Load:float, T:float, time_st
     u0 = u_hist[0, :]                 # initial condition in space
 
     # getting settlement
-    Mv_profile = _layer_values_at_depths(z, layer_depths, Mv)
+    Mv_profile = _layer_values_at_depths(z, layer_depths, Mv_values)
     strain_hist = Mv_profile[None, :] * (u0[None, :] - u_hist)
     settlement_history = np.trapezoid(strain_hist, x=z, axis=1)
     settlement = u0 * Mv_profile * (H / num)

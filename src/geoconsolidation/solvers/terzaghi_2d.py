@@ -14,36 +14,37 @@ from dolfinx.fem.petsc import (
 
 
 def boussinesq_condition_2d(x, load, base):
+    """Boussinesq strip-load stress at (x, depth) — the initial excess pore pressure."""
     B = base / 2
-    eps = 1e-12
     X = x[0]
-    Z = np.maximum(-x[1], eps)              # depth is positive downward; mesh y <= 0
+    Z = np.maximum(-x[1], 1e-12)            # depth is positive downward; avoid divide-by-zero at surface
 
     term1 = np.arctan((X + B) / Z) - np.arctan((X - B) / Z)
     term2 = Z * ((X + B) / ((X + B)**2 + Z**2) - (X - B) / ((X - B)**2 + Z**2))
 
     u = (load / np.pi) * (term1 + term2)
-    u[np.isclose(x[1], 0.0)] = 0.0 
+    u[np.isclose(x[1], 0.0)] = 0.0          # drained surface: u = 0 at y = 0
     return u
 
 def _normalise_depth_interfaces(depths, H):
-    depths = np.asarray(depths, dtype=np.float64)
+    """Turn user layer depths into full interfaces [0, ..., H], adding the ends if missing."""
+    interfaces = np.asarray(depths, dtype=np.float64)
 
-    if np.isclose(depths[0], 0.0):
-        interfaces = depths.copy()
-    else:
-        interfaces = np.concatenate(([0.0], depths))
-
+    if not np.isclose(interfaces[0], 0.0):
+        interfaces = np.concatenate(([0.0], interfaces))
     if not np.isclose(interfaces[-1], H):
         interfaces = np.concatenate((interfaces, [H]))
 
     return interfaces
 
-def _as_layer_values(values):
-    return np.atleast_1d(np.asarray(values, dtype=np.float64))
+
+def _layer_ids_at_depths(depth_values, interfaces):
+    """Which layer (0-based, top down) each depth falls in."""
+    return np.digitize(depth_values, interfaces[1:], right=True)
 
 
 def _build_layer_field_2d(msh, interfaces, layer_values):
+    """DG0 (per-cell constant) field holding each cell's layer value, by cell-centre depth."""
     tdim = msh.topology.dim
     msh.topology.create_connectivity(tdim, 0)
     conn = msh.topology.connectivity(tdim, 0)
@@ -53,14 +54,11 @@ def _build_layer_field_2d(msh, interfaces, layer_values):
 
     coords = msh.geometry.x
     cell_mid_depths = -np.mean(coords[cell_vertices, 1], axis=1)
+    layer_ids = _layer_ids_at_depths(cell_mid_depths, interfaces)
 
     DG0 = fem.functionspace(msh, ("DG", 0))
     layer_field = fem.Function(DG0)
-    layer_field.x.array[:] = 0.0
-
     dofmap = DG0.dofmap
-    layer_ids = np.digitize(cell_mid_depths, interfaces[1:], right=True)
-    layer_ids = np.clip(layer_ids, 0, len(layer_values) - 1)
 
     for cell in range(num_cells_local):
         dof = dofmap.cell_dofs(cell)[0]
@@ -71,19 +69,16 @@ def _build_layer_field_2d(msh, interfaces, layer_values):
 
 
 def _settlement_by_surface_column(strain_hist, node_X, node_depths):
-    tol = 1e-8
-    x_rounded = np.round(node_X / tol) * tol
-    unique_X, inv = np.unique(x_rounded, return_inverse=True)
+    """Trapezoid-integrate strain down each vertical column of nodes → surface settlement per x."""
+    unique_X, inv = np.unique(node_X, return_inverse=True)
     settlement_surface = np.zeros((strain_hist.shape[0], unique_X.size), dtype=float)
 
     for x_id in range(unique_X.size):
         column_nodes = np.where(inv == x_id)[0]
-        column_order = np.argsort(node_depths[column_nodes])
-        ordered_nodes = column_nodes[column_order]
-        ordered_depths = node_depths[ordered_nodes]
+        column_nodes = column_nodes[np.argsort(node_depths[column_nodes])]
         settlement_surface[:, x_id] = np.trapezoid(
-            strain_hist[:, ordered_nodes],
-            x=ordered_depths,
+            strain_hist[:, column_nodes],
+            x=node_depths[column_nodes],
             axis=1,
         )
 
@@ -93,13 +88,20 @@ def _settlement_by_surface_column(strain_hist, node_X, node_depths):
 def Get_terzaghi2D_FEA(H: float, W: float, nx: int, load: float, final_time: float, time_steps: int, Cv, Mv, base: float, depths=None):
 
     dt = final_time / (time_steps - 1)
-    Cv_values = _as_layer_values(Cv)
-    Mv_values = _as_layer_values(Mv)
+    Cv_values = np.atleast_1d(np.asarray(Cv, dtype=np.float64))
+    Mv_values = np.atleast_1d(np.asarray(Mv, dtype=np.float64))
 
     if depths is None:
         interfaces = np.asarray([0.0, H], dtype=np.float64)
     else:
         interfaces = _normalise_depth_interfaces(depths, H)
+
+    n_layers = len(interfaces) - 1
+    if Cv_values.size != n_layers or Mv_values.size != n_layers:
+        raise ValueError(
+            f"Expected {n_layers} Cv and Mv values (one per layer), "
+            f"got {Cv_values.size} Cv and {Mv_values.size} Mv"
+        )
 
     msh = mesh.create_rectangle(
         MPI.COMM_WORLD,
@@ -108,7 +110,8 @@ def Get_terzaghi2D_FEA(H: float, W: float, nx: int, load: float, final_time: flo
         mesh.CellType.triangle,
     )
 
-    initial_condition = lambda x: boussinesq_condition_2d(x, load, base)
+    def initial_condition(x):
+        return boussinesq_condition_2d(x, load, base)
 
     V = fem.functionspace(msh, ("Lagrange", 1))
 
@@ -180,9 +183,7 @@ def Get_terzaghi2D_FEA(H: float, W: float, nx: int, load: float, final_time: flo
     node_depths = -node_Y
 
     u0 = u_hist[0, :]
-    node_layer_ids = np.digitize(node_depths, interfaces[1:], right=True)
-    node_layer_ids = np.clip(node_layer_ids, 0, len(Mv_values) - 1)
-    Mv_profile = Mv_values[node_layer_ids]
+    Mv_profile = Mv_values[_layer_ids_at_depths(node_depths, interfaces)]
     strain_hist = Mv_profile[None, :] * (u0[None, :] - u_hist)
     settlement_surface, unique_X = _settlement_by_surface_column(
         strain_hist,

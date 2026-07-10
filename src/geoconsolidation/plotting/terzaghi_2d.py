@@ -1,6 +1,5 @@
 import matplotlib.animation as animation
 import matplotlib.pyplot as plt
-import matplotlib.tri as mtri
 import numpy as np
 import plotly.graph_objects as go
 
@@ -79,22 +78,11 @@ def Get_Centre_Line_Settlement_Plot_Plotly(settlement_surface, unique_X, time):
 
 
 def Get_Pore_Pressure_Plot_Plotly(node_X, node_Y, u_hist, time_idx, time, load):
-    x_tol = 1e-8
-    y_tol = 1e-8
-    x_rounded = np.round(node_X / x_tol) * x_tol
-    y_rounded = np.round(node_Y / y_tol) * y_tol
-
-    unique_x = np.unique(x_rounded)
-    unique_y = np.unique(y_rounded)
+    # Place each node's value on the structured (x, y) grid
+    unique_x, ix = np.unique(node_X, return_inverse=True)
+    unique_y, iy = np.unique(node_Y, return_inverse=True)
     z_grid = np.full((unique_y.size, unique_x.size), np.nan, dtype=float)
-
-    x_index = {value: idx for idx, value in enumerate(unique_x)}
-    y_index = {value: idx for idx, value in enumerate(unique_y)}
-
-    for node_id, value in enumerate(u_hist[time_idx, :]):
-        ix = x_index[x_rounded[node_id]]
-        iy = y_index[y_rounded[node_id]]
-        z_grid[iy, ix] = value
+    z_grid[iy, ix] = u_hist[time_idx, :]
 
     fig = go.Figure(
         data=go.Heatmap(
