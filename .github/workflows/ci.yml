@@ -1,10 +1,10 @@
 # CI for GeoConsolidation.
 #
-# This file does nothing until the repo is pushed to GitHub — GitHub Actions
-# picks it up automatically from .github/workflows/. No other setup needed.
-#
-# The FEniCSx stack is not pip-installable, so jobs run inside the same
-# dolfinx/dolfinx:stable image the devcontainer uses.
+# The FEniCSx stack is not pip-installable, so the test job runs inside the
+# dolfinx/dolfinx image. The tag is PINNED (not :stable) and must match
+# .devcontainer/devcontainer.json — :stable silently moves to each new DOLFINx
+# release, and the solvers use version-specific API (e.g. petsc.create_vector).
+# Bump both files together, deliberately, with a verification run.
 
 name: CI
 
@@ -17,19 +17,28 @@ jobs:
   lint:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/ruff-action@v3   # ruff check on src/ and tests/
+      - uses: actions/checkout@v5
+      - uses: astral-sh/ruff-action@v3   # ruff check, config from pyproject.toml
 
   test:
     runs-on: ubuntu-latest
-    container: dolfinx/dolfinx:stable
+    timeout-minutes: 30
+    container: dolfinx/dolfinx:v0.11.0
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
+      # The image already provides numpy + the FEniCSx/PETSc/MPI stack.
+      # Only install what the tests import on top of it:
+      #   pandas + openpyxl -> tests/test_solver.py reads the Settle3 .xlsx
+      # --no-deps on the package so pip never touches the image's FEniCSx stack.
       - name: Install package and test dependencies
         run: |
-          pip install pytest
+          pip install pytest pandas openpyxl
           pip install --no-deps -e .
+
+      - name: Show environment
+        run: |
+          python -c "import dolfinx, numpy; print('dolfinx', dolfinx.__version__, '| numpy', numpy.__version__)"
 
       - name: Run tests
         run: pytest -v

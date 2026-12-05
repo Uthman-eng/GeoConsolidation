@@ -87,7 +87,7 @@ FEniCSx (DOLFINx) is not pip-installable in the usual way, so the supported envi
 is the devcontainer:
 
 1. Open the repo in VS Code with the Dev Containers extension.
-2. "Reopen in Container" — it uses the `dolfinx/dolfinx:stable` image and automatically
+2. "Reopen in Container" — it uses the pinned `dolfinx/dolfinx:v0.11.0` image and automatically
    installs `requirements.txt` plus the library itself in editable mode.
 3. Run `pytest` from the repo root — the verification suite doubles as the best
    current usage examples (see `tests/test_solver.py`).

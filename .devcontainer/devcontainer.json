@@ -1,6 +1,6 @@
 {
 	"name": "GeoConsolidation (FEniCSx)",
-	"image": "dolfinx/dolfinx:stable",
+	"image": "dolfinx/dolfinx:v0.11.0",
 	"workspaceFolder": "/workspace",
 	"workspaceMount": "source=${localWorkspaceFolder},target=/workspace,type=bind,consistency=cached",
 
