@@ -1,32 +1,37 @@
 # Tests
 
-Run from the repo root (inside the devcontainer):
+Run from the repo root, inside the devcontainer:
 
 ```bash
-pytest
+pytest -v
 ```
 
-## What exists now
+## What the suite checks
 
-- `test_package.py` — smoke tests: the package imports and the solver /
-  analytical functions are exposed.
-- `test_solver.py` — numerical verification, ported from the (now removed)
-  1D multilayer verification notebook:
-  - single-layer FEM vs Fourier analytical reference (uniform + Boussinesq
-    initial conditions), final-time pore-pressure RMSE under an atol;
-  - a priori spatial convergence — the fitted h exponent should be ~2 and is
-    reported as a `UserWarning` in the pytest warnings summary of every run;
-  - fully-consolidated (1000 year) settlement vs the Settle3 export in
-    `settle3_data/multi 1d.xlsx`. Only the converged stage is compared — the
-    transient (1 y / 10 y) stages differ from Settle3 by construction.
-- `params.py` — shared solver parameters for the tests above.
+All numerical tests are currently for the **1D multi-layer solver**:
 
-## Still to write
+| Test | Checks | Measured (dolfinx v0.11.0) | Tolerance |
+|---|---|---|---|
+| `test_reduction_uniform_matches_analytical` | single layer, uniform u0: FEM vs Fourier series, final-time RMSE | 0.0079 kPa | < 0.05 kPa |
+| `test_reduction_boussinesq_matches_analytical` | single layer, Boussinesq u0: FEM vs Fourier series, final-time RMSE | 0.0040 kPa | < 0.05 kPa |
+| `test_spatial_convergence_order_h2` | fitted spatial convergence order in L² (expected 2) | 2.016 | [1.9, 2.1] |
+| `test_settle3_final_consolidation` | two-layer settlement at 1000 years vs Settle3 | 0.1339 vs 0.1352 m (1.0%) | 2.5 mm |
 
-- `test_terzaghi_2d.py` — 2D solver sanity checks (settlement monotone in time,
-  final settlement matches `mv * u0` integral, symmetry about the strip centre).
-- Temporal O(Δt) convergence, if wanted alongside the spatial check.
+`test_package.py` holds import smoke tests. The fitted convergence order is reported as
+a `UserWarning`, so it appears in the warnings summary of every run.
 
-Rule of thumb from CLAUDE.md: any change that could move the verified numbers
-needs a verification run against the analytical references, not just a passing
-unit test.
+Not yet covered: temporal O(Δt) convergence, and anything numerical in 2D.
+
+## Conventions
+
+- shared parameters live in `params.py`;
+- every tolerance has a comment recording the measured value it was set against;
+- error is measured at the final time (early times are dominated by the
+  discontinuous initial condition at the drained surface).
+
+## Files
+
+- `test_package.py` — import smoke tests
+- `test_solver.py` — 1D numerical verification and Settle3 validation
+- `params.py` — shared parameters
+- `settle3_data/multi 1d.xlsx` — Settle3 export used by the validation test

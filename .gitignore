@@ -239,7 +239,8 @@ dist/
 .DS_Store
 
 
-CLAUDE.md
-
 # Personal working notes — roadmap/checklist/learning plan, local only
 NOTES.md
+# Reference papers/books — copyrighted PDFs, local only
+papers/
+
